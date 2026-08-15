@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self';
+  script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net;
+  connect-src 'self' https://ipapi.co https://unpkg.com https://cdn.jsdelivr.net wss://broker.emqx.io https://broker.emqx.io https://*.peerjs.com wss://*.peerjs.com https://*.metered.ca stun:*;
+  img-src 'self' data: blob:;
+  media-src 'self' blob:;
+  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+  font-src https://fonts.gstatic.com;
+  object-src 'none';
+  base-uri 'self';
+  frame-ancestors 'self';
+">
+<title>Señal — Videochat aleatorio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-theme="violet">
+
+<!-- ================= PUERTA DE ACCESO: EDAD + TÉRMINOS + CAPTCHA ================= -->
+<div class="gate" id="gate">
+  <div class="gate-card">
+    <div class="gate-header">
+      <span class="dot"></span>
+      <h1 class="display">Antes de entrar a Señal</h1>
+    </div>
+
+    <div class="gate-section">
+      <h3>Contenido +18</h3>
+      <p>Esta es una sala de videochat con desconocidos. Puede que te encuentres con lenguaje o temas para adultos. Está <b>estrictamente prohibido</b> mostrar desnudez o contenido sexual explícito — una IA lo detecta automáticamente y expulsa a quien lo haga.</p>
+      <label class="check-row">
+        <input type="checkbox" id="ageCheck">
+        <span>Confirmo que tengo 18 años o más.</span>
+      </label>
+    </div>
+
+    <div class="gate-section">
+      <h3>Términos y condiciones</h3>
+      <div class="tos-box">
+        <p><b>1. Naturaleza del servicio.</b> Señal conecta al azar tu cámara y micrófono con los de otra persona mediante WebRTC (video/audio directo entre navegadores). No hay moderación humana en vivo; existe un filtro automático por IA para bloquear desnudez, pero ningún sistema automático es infalible.</p>
+        <p><b>2. Conducta prohibida.</b> No está permitido mostrar desnudez, contenido sexual, violencia gráfica, acoso, discurso de odio ni contenido ilegal. El incumplimiento puede resultar en desconexión y bloqueo automático.</p>
+        <p><b>3. Menores de edad.</b> El servicio es exclusivamente para personas de 18 años o más. La casilla de edad es una <b>declaración</b> tuya, no una verificación de identidad real.</p>
+        <p><b>4. Privacidad.</b> Puedes activar "modo privacidad máxima" en configuración para que tu video pase por un servidor de retransmisión (TURN) y así no exponer tu IP directamente a la otra persona. Aun así, ningún sistema en internet garantiza anonimato absoluto.</p>
+        <p><b>5. Uso bajo tu propio riesgo.</b> Hablas con desconocidos verificados por nadie más que este sistema automático. Nunca compartas datos personales, financieros o de contacto con extraños.</p>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="tosCheck">
+        <span>He leído y acepto los Términos y Condiciones.</span>
+      </label>
+    </div>
+
+    <div class="gate-section">
+      <h3>Verificación</h3>
+      <p class="muted-note">Escribe el código que ves en la imagen (no distingue mayúsculas/minúsculas).</p>
+      <div class="captcha-row">
+        <canvas id="captchaCanvas" width="180" height="56"></canvas>
+        <button type="button" class="icon-btn" id="captchaRefresh" title="Generar otro código">↻</button>
+        <input type="text" id="captchaInput" placeholder="Código" autocomplete="off" maxlength="6">
+      </div>
+    </div>
+
+    <button class="start-btn wide" id="gateEnterBtn" disabled>Entrar a Señal</button>
+    <p class="gate-fine-print">Este proyecto es una demo educativa/personal, no un servicio comercial verificado.</p>
+  </div>
+</div>
+
+<!-- ================= APP ================= -->
+<div id="app" class="app-hidden">
+
+  <div class="aurora-bg" id="auroraBg" aria-hidden="true">
+    <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
+  </div>
+
+  <header>
+    <div class="brand">
+      <span class="dot"></span>
+      <span class="display">Señal <small>videochat aleatorio</small></span>
+    </div>
+    <div class="header-right">
+      <div class="country-chip">
+        <span class="flag" id="flagEmoji">🌐</span>
+        <span>Conectado como <b id="countryName">detectando…</b></span>
+      </div>
+      <button class="icon-btn round" id="settingsBtn" title="Configuración">⚙️</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage" id="stage">
+      <video id="remoteVideo" autoplay playsinline></video>
+
+      <div class="status-pill" id="statusPill"><span class="led"></span><span id="statusText">Sin iniciar</span></div>
+      <div class="peer-tag hidden" id="peerTag"><span id="peerFlag">🌐</span><span id="peerCountry">—</span></div>
+      <div class="mod-badge hidden" id="modBadge">🛡️ Verificando contenido…</div>
+      <div class="stats-badge hidden" id="statsBadge">-- FPS · -- ms</div>
+
+      <div class="pip">
+        <video id="localVideo" autoplay playsinline muted></video>
+        <div class="muted-badge" id="micBadge">🔇 mic</div>
+      </div>
+
+      <canvas id="sampleCanvas" width="224" height="224" style="display:none;"></canvas>
+
+      <div class="overlay" id="overlayIdle">
+        <div class="radar"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="core"></div></div>
+        <h2 class="display">Habla con alguien nuevo, al azar</h2>
+        <p>Activa tu cámara y micrófono para empezar. Sin cuentas ni registro.</p>
+        <p class="tiny-note">Prohibido mostrar desnudez o contenido sexual. Una IA verifica el video automáticamente.</p>
+        <button class="start-btn" id="startBtn">Buscar persona</button>
+      </div>
+
+      <div class="overlay hidden blur-wait" id="overlaySearching">
+        <div class="aurora-mini"><span class="blob b1"></span><span class="blob b2"></span></div>
+        <div class="radar"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="core"></div></div>
+        <h2 class="display">Buscando a alguien…</h2>
+        <p id="searchingCountryLabel">Explorando cualquier país</p>
+      </div>
+
+      <div class="overlay hidden" id="overlayEnded">
+        <h2 class="display">La otra persona se fue</h2>
+        <p>Puedes buscar a alguien más cuando quieras.</p>
+        <button class="start-btn" id="searchAgainBtn">Buscar otra vez</button>
+      </div>
+
+      <div class="overlay hidden" id="overlayBanned">
+        <h2 class="display" style="color:var(--danger)">Contenido inapropiado detectado</h2>
+        <p>Cortamos la llamada automáticamente y bloqueamos a esa persona en este navegador. Buscando a alguien más…</p>
+      </div>
+    </div>
+
+    <div class="timer hidden" id="timer">00:00</div>
+
+    <div class="controls">
+      <button class="ctrl-btn" id="micBtn" title="Silenciar micrófono">🎤</button>
+      <button class="ctrl-btn" id="camBtn" title="Apagar cámara">📷</button>
+      <button class="ctrl-btn" id="chatToggleBtn" title="Chat">💬<span class="badge-dot hidden" id="chatDot"></span></button>
+      <button class="ctrl-btn next" id="nextBtn" disabled>Siguiente ⟶</button>
+      <button class="ctrl-btn end" id="endBtn" title="Terminar" disabled>✕</button>
+    </div>
+  </main>
+
+  <!-- ================= CHAT LATERAL ================= -->
+  <aside class="chat-panel" id="chatPanel">
+    <div class="panel-header">
+      <span class="display">Chat</span>
+      <button class="icon-btn" id="chatCloseBtn">✕</button>
+    </div>
+    <div class="chat-messages" id="chatMessages">
+      <p class="chat-empty" id="chatEmpty">Los mensajes se sanean como texto plano — nadie puede ejecutar código a través del chat.</p>
+    </div>
+    <form class="chat-form" id="chatForm">
+      <input type="text" id="chatInput" placeholder="Escribe un mensaje…" maxlength="500" autocomplete="off" disabled>
+      <button type="submit" id="chatSendBtn" disabled>➤</button>
+    </form>
+  </aside>
+
+  <!-- ================= PANEL DE CONFIGURACIÓN ================= -->
+  <aside class="settings-panel" id="settingsPanel">
+    <div class="panel-header">
+      <span class="display">Configuración</span>
+      <button class="icon-btn" id="settingsCloseBtn">✕</button>
+    </div>
+
+    <div class="settings-body">
+      <section class="settings-section">
+        <h4>Apariencia</h4>
+        <div class="theme-row">
+          <button class="theme-swatch violet" data-theme="violet" title="Violeta"></button>
+          <button class="theme-swatch mint" data-theme="mint" title="Menta"></button>
+          <button class="theme-swatch amber" data-theme="amber" title="Ámbar"></button>
+        </div>
+        <label class="switch-row">
+          <span>Fondo animado (aurora)</span>
+          <input type="checkbox" id="setAurora" checked>
+        </label>
+        <label class="switch-row">
+          <span>Reducir animaciones</span>
+          <input type="checkbox" id="setReduceMotion">
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <h4>Privacidad</h4>
+        <label class="switch-row">
+          <span>Modo privacidad máxima (oculta tu IP con un relay TURN)</span>
+          <input type="checkbox" id="setPrivacy" checked>
+        </label>
+        <p class="settings-note">Con esto activo, tu video pasa por un servidor intermedio en vez de ir directo al otro navegador: la otra persona no puede ver tu dirección IP. Puede añadir una pequeña latencia extra.</p>
+      </section>
+
+      <section class="settings-section">
+        <h4>Videollamada</h4>
+        <label class="switch-row">
+          <span>Mostrar FPS y ping</span>
+          <input type="checkbox" id="setStats">
+        </label>
+        <div class="select-row">
+          <span>Emparejar con</span>
+          <select id="setCountryFilter">
+            <option value="any">🌍 Cualquier país</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h4>Chat</h4>
+        <label class="switch-row">
+          <span>Sonido al recibir mensaje</span>
+          <input type="checkbox" id="setChatSound" checked>
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <h4>Datos locales</h4>
+        <p class="settings-note" id="blockCountNote">0 personas bloqueadas en este navegador.</p>
+        <button class="ghost-btn" id="clearBlocklistBtn">Vaciar lista de bloqueados</button>
+        <button class="ghost-btn danger" id="resetAllBtn">Borrar todos mis datos locales</button>
+      </section>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim"></div>
+
+  <footer>
+    Video y audio viajan directo entre navegadores (WebRTC). Búsqueda de pareja vía un <b>broker MQTT público</b> y <b>PeerJS Cloud</b>, ambos gratuitos — por eso es un proyecto de demo/uso personal, no un servicio a gran escala.<br>
+    La verificación de contenido usa IA (NSFWJS) en tu navegador; ningún sistema automático es 100% infalible, en especial con poca luz. El "modo privacidad máxima" reduce la exposición de tu IP, pero ningún sistema garantiza anonimato absoluto.
+  </footer>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.7.0/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/nsfwjs@4.2.1/dist/nsfwjs.min.js"></script>
+<script>
+(function(){
+  const line1 = '¡DETENTE!';
+  const line2 = 'Esto es una función del navegador pensada para desarrolladores. Si alguien te dijo que pegues algo aquí para "hackear", "desbloquear" o "ganar" algo, es una estafa y puede robar tus datos o los de otras personas.';
+  try{
+    console.log('%c' + line1, 'color:#ff5c6c; font-size:46px; font-weight:bold; -webkit-text-stroke:1px black;');
+    console.log('%c' + line2, 'color:#f2f4fb; font-size:15px;');
+  }catch(e){}
+})();
+</script>
+<script src="js/app.js"></script>
+</body>
+</html>
